@@ -1,0 +1,21 @@
+# Training dataset
+Dataset/
+
+# Uploaded images
+Backend/uploads/
+
+# Python environment
+Backend/venv/
+**/venv/
+**/.venv/
+
+# React dependencies
+**/node_modules/
+**/dist/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Secrets
+.env
