@@ -1,8 +1,12 @@
+
 import { useState, useRef } from "react";
 import Webcam from "react-webcam";
 import axios from "axios";
 import "../App.css";
 import logo from "../assets/logo.png";
+
+const API_URL =
+  "https://truthtrace-ai-deepfake-detection.onrender.com/predict";
 
 function App() {
   const webcamRef = useRef(null);
@@ -15,7 +19,9 @@ function App() {
 
   // History
   const [history, setHistory] = useState([]);
+
   const totalScans = history.length;
+
   const fakeCount = history.filter(
     (item) => item.prediction === "FAKE"
   ).length;
@@ -24,29 +30,41 @@ function App() {
     (item) => item.prediction === "REAL"
   ).length;
 
+  // Select image
   const handleImageChange = (e) => {
     const selectedFile = e.target.files[0];
 
     if (selectedFile) {
+      if (!selectedFile.type.startsWith("image/")) {
+        alert("Please select a valid image.");
+        return;
+      }
+
       setFile(selectedFile);
       setImage(URL.createObjectURL(selectedFile));
       setResult(null);
     }
   };
 
+  // Capture webcam image
   const capture = () => {
     const imageSrc =
-      webcamRef.current.getScreenshot();
+      webcamRef.current?.getScreenshot();
+
+    if (!imageSrc) {
+      alert("Unable to capture image. Please check camera permission.");
+      return;
+    }
 
     setImage(imageSrc);
     setFile(null);
     setResult(null);
   };
 
+  // Convert webcam image to Blob
   const dataURLtoBlob = (dataurl) => {
     const arr = dataurl.split(",");
-    const mime =
-      arr[0].match(/:(.*?);/)[1];
+    const mime = arr[0].match(/:(.*?);/)[1];
 
     const bstr = atob(arr[1]);
     let n = bstr.length;
@@ -62,6 +80,7 @@ function App() {
     });
   };
 
+  // Download report
   const downloadReport = () => {
     if (!result) return;
 
@@ -69,81 +88,96 @@ function App() {
 TruthTrace AI Report
 
 Prediction: ${result.prediction}
-Confidence: ${result.confidence}%
+Confidence: ${result.confidence}
 
 Generated:
 ${new Date().toLocaleString()}
+
+Note: This result represents the model's classification
+and confidence score, not a guarantee of authenticity.
 `;
 
     const blob = new Blob([report], {
       type: "text/plain",
     });
 
-    const url =
-      URL.createObjectURL(blob);
-
-    const a =
-      document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
 
     a.href = url;
-    a.download =
-      "TruthTrace_Report.txt";
+    a.download = "TruthTrace_Report.txt";
     a.click();
 
     URL.revokeObjectURL(url);
   };
 
+  // Analyze image using deployed backend
   const analyzeImage = async () => {
     const formData = new FormData();
 
     try {
+      if (!file && !image) {
+        alert("Please select or capture an image");
+        return;
+      }
+
       setLoading(true);
+      setResult(null);
 
       if (file) {
-        formData.append(
-          "image",
-          file
-        );
+        formData.append("image", file);
       } else if (image) {
-        const blob =
-          dataURLtoBlob(image);
+        const blob = dataURLtoBlob(image);
 
         formData.append(
           "image",
           blob,
           "camera_capture.jpg"
         );
-      } else {
-        alert(
-          "Please select or capture an image"
-        );
-        return;
       }
 
-      const response =
-        await axios.post(
-          "http://127.0.0.1:5000/predict",
-          formData
-        );
+      const response = await axios.post(
+        API_URL,
+        formData,
+        {
+          timeout: 120000,
+        }
+      );
 
-      setResult(response.data);
+      if (response.data.error) {
+        throw new Error(response.data.error);
+      }
+
+      // Backend returns confidence as a string like "98.45%"
+      const confidenceValue = parseFloat(
+        String(response.data.confidence).replace("%", "")
+      );
+
+      const predictionResult = {
+        prediction: response.data.prediction,
+        confidence: confidenceValue,
+      };
+
+      setResult(predictionResult);
 
       setHistory((prev) => [
         {
-          prediction:
-            response.data.prediction,
-          confidence:
-            response.data.confidence,
-          time:
-            new Date().toLocaleString(),
+          prediction: response.data.prediction,
+          confidence: confidenceValue,
+          time: new Date().toLocaleString(),
         },
         ...prev,
       ]);
+
     } catch (error) {
-      console.error(error);
+      console.error("Prediction error:", error);
+
       alert(
-        "Backend connection failed"
+        error.response?.data?.error ||
+        error.message ||
+        "Backend connection failed. Please try again."
       );
+
     } finally {
       setLoading(false);
     }
@@ -175,6 +209,7 @@ ${new Date().toLocaleString()}
               className="upload-btn"
               onClick={() => {
                 setImage(null);
+                setFile(null);
                 setResult(null);
                 setMode("upload");
               }}
@@ -186,6 +221,7 @@ ${new Date().toLocaleString()}
               className="analyze-btn"
               onClick={() => {
                 setImage(null);
+                setFile(null);
                 setResult(null);
                 setMode("camera");
               }}
@@ -203,9 +239,7 @@ ${new Date().toLocaleString()}
               <input
                 type="file"
                 accept="image/*"
-                onChange={
-                  handleImageChange
-                }
+                onChange={handleImageChange}
                 hidden
               />
             </label>
@@ -219,9 +253,8 @@ ${new Date().toLocaleString()}
 
                 <button
                   className="analyze-btn"
-                  onClick={
-                    analyzeImage
-                  }
+                  onClick={analyzeImage}
+                  disabled={loading}
                 >
                   🔍 Analyze Image
                 </button>
@@ -232,13 +265,16 @@ ${new Date().toLocaleString()}
 
         {mode === "camera" && (
           <div className="preview-section">
-                        {!image ? (
+            {!image ? (
               <>
                 <Webcam
                   audio={false}
                   ref={webcamRef}
                   screenshotFormat="image/jpeg"
                   className="webcam"
+                  videoConstraints={{
+                    facingMode: "user",
+                  }}
                 />
 
                 <br />
@@ -262,6 +298,7 @@ ${new Date().toLocaleString()}
                 <button
                   className="analyze-btn"
                   onClick={analyzeImage}
+                  disabled={loading}
                 >
                   🔍 Analyze Image
                 </button>
@@ -270,6 +307,7 @@ ${new Date().toLocaleString()}
                   className="upload-btn"
                   onClick={() => {
                     setImage(null);
+                    setFile(null);
                     setResult(null);
                   }}
                 >
@@ -283,10 +321,9 @@ ${new Date().toLocaleString()}
         {loading && (
           <div className="loading">
             🧠 TruthTrace AI analyzing image authenticity...
+            <p>Please wait while the AI model processes your image.</p>
           </div>
         )}
-
-       
 
         <div className="footer-text">
           TruthTrace © 2026 • Deep Learning Powered Authentication
@@ -297,6 +334,7 @@ ${new Date().toLocaleString()}
       {result && (
         <div className="result-overlay">
           <div className="result-modal">
+
             <h2
               className={
                 result.prediction === "FAKE"
@@ -311,7 +349,7 @@ ${new Date().toLocaleString()}
 
             {/* Circular Confidence Meter */}
             <div className="score-circle">
-              {result.confidence}%
+              {result.confidence.toFixed(2)}%
             </div>
 
             <p className="confidence-text">
@@ -328,9 +366,8 @@ ${new Date().toLocaleString()}
               <p>
                 TruthTrace AI analyzed the image
                 using deep learning techniques to
-                identify signs of manipulation,
-                synthetic generation, and visual
-                inconsistencies.
+                classify it as real or fake based
+                on learned visual patterns.
               </p>
             </div>
 
@@ -359,6 +396,7 @@ ${new Date().toLocaleString()}
             >
               Analyze Another Image
             </button>
+
           </div>
         </div>
       )}
