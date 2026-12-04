@@ -136,14 +136,11 @@ and confidence score, not a guarantee of authenticity.
         );
       }
 
-      const response = await axios.post(
-        API_URL,
-        formData,
-        {
-          timeout: 120000,
-        }
+     const response =
+        await axios.post(
+          "https://truthtrace-ai-deepfake-detection.onrender.com/predict",
+        formData
       );
-
       if (response.data.error) {
         throw new Error(response.data.error);
       }
