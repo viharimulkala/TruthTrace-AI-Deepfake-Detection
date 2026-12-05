@@ -50,8 +50,8 @@ def detect_image(image_path):
     image = Image.open(image_path).convert("RGB")
 
     tensor = transform(image).unsqueeze(0)
-
-    with torch.no_grad():
+    
+   with torch.inference_mode():
 
         output = model(tensor)
 
