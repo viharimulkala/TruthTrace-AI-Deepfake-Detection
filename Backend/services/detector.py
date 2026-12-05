@@ -1,8 +1,13 @@
+
 import torch
 from torchvision import transforms
 from PIL import Image
 import timm
 import os
+
+# Limit CPU thread usage
+torch.set_num_threads(1)
+torch.set_num_interop_threads(1)
 
 # Create model
 model = timm.create_model(
@@ -30,12 +35,10 @@ model.load_state_dict(
 )
 
 model.eval()
-torch.set_num_threads(1)
-torch.set_num_interop_threads(1)
 
 print("Model Loaded Successfully!")
 
-# SAME transform used in training
+# Image transformation
 transform = transforms.Compose([
     transforms.Resize((128, 128)),
     transforms.ToTensor(),
@@ -45,13 +48,14 @@ transform = transforms.Compose([
     )
 ])
 
+
 def detect_image(image_path):
 
     image = Image.open(image_path).convert("RGB")
 
     tensor = transform(image).unsqueeze(0)
-    
-   with torch.inference_mode():
+
+    with torch.inference_mode():
 
         output = model(tensor)
 
